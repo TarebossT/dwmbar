@@ -6,25 +6,32 @@ sec=0
 
 # MODULES
 update_memory () { 
-	memory="$(free -h | sed -n "2s/\([^ ]* *\)\{2\}\([^ ]*\).*/\2/p")"
+	total=0; available=0
+	while read -r key value unit; do
+    		case $key in MemTotal:) total=$value ;; MemAvailable:) available=$value ;; esac
+    		[ "$total" -gt 0 ] && [ "$available" -gt 0 ] && break
+	done < /proc/meminfo
+	tenths=$(((total - available) * 10 / 1048576))
+	memory="$((tenths / 10)).$((tenths % 10))GiB"
 }
 
 update_cpu () { 
-    	read cpu a b c previdle rest < /proc/stat
+	read -r cpu a b c previdle rest < /proc/stat
 	prevtotal=$((a+b+c+previdle))
-	sleep 0.5
-	read cpu a b c idle rest < /proc/stat
+	sleep 1
+	read -r cpu a b c idle rest < /proc/stat
 	total=$((a+b+c+idle))
 	cpu=$((100*( (total-prevtotal) - (idle-previdle) ) / (total-prevtotal) ))
-    	cpu_value=$(grep -o "^[^ ]*" /proc/loadavg)
 	cpu="$cpu%"
 }
 
 update_cputemp () { 
-	cputemp="$(head -c 2 /sys/class/thermal/thermal_zone0/temp)°C"
+	read -r temp </sys/class/thermal/thermal_zone0/temp
+	cputemp="${temp%???}°C"
 }
 
-update_bat () { 
+update_bat () {
+	# you might need to change the path depending on your device (BAT0, BAT1 etc.)
 	read -r bat_status </sys/class/power_supply/BAT0/status
 	read -r bat_capacity </sys/class/power_supply/BAT0/capacity
 	if [ "$bat_status" = "Charging" ]; then
@@ -50,8 +57,16 @@ update_bat () {
 }
 
 update_wifi () {
-#	wifi="$(grep -qw up /sys/class/net/wl*/operstate && echo "" || echo "")"
-	wifi="$([ $(cat /sys/class/net/wl*/operstate) = down ] && echo '' || echo '')"
+	# type ip link in terminal to see your wifi card
+	read -r wifi_status </sys/class/net/wlp1s0/operstate
+	if [ "$wifi_status" = "down" ]; then
+		wifi_status=""
+	elif [ "$wifi_status" = "up" ]; then
+		wifi_status="$(awk 'NR>2 { printf "%d%%", $3*100/70 }' /proc/net/wireless)"
+	else
+		wifi_status=""
+	fi
+	wifi="$wifi_status"
 }
 
 update_time () { 
@@ -60,12 +75,12 @@ update_time () {
 
 # modules that don't update on their own, need to be run at the start for getting their initial value
 update_keyboard () { 
-	layout="$(setxkbmap -query | sed -n 's/layout:\s\+\(.*\)/\1/p')"
+	layout="$(setxkbmap -query | sed -n 's/^layout:[[:space:]]*//p')"
 }
 update_keyboard
 
-update_vol () { 
-	vol="$([ $(amixer -D pulse get Master | grep Left: | sed 's/[][]//g' | awk '{print $6}') = off ] && echo '🔇' || echo $(amixer -D pulse get Master | grep Left: | sed 's/[][]//g' | awk '{print $5}'))"
+update_vol () {
+	vol="$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | grep -q '\[MUTED\]' && echo muted || echo $(wpctl get-volume @DEFAULT_AUDIO_SINK@ | sed 's/.* \([0-9]*\)\.\([0-9][0-9]\).*/\1\2%/;s/^0*//'))"
 }
 update_vol
 
