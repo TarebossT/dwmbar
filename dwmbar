@@ -22,7 +22,7 @@ update_cpu () {
 	read -r cpu a b c idle rest < /proc/stat
 	total=$((a+b+c+idle))
 	cpu=$((100*( (total-prevtotal) - (idle-previdle) ) / (total-prevtotal) ))
-	cpu="$cpu%"
+	cpu="${cpu}%"
 }
 
 update_cputemp () { 
@@ -32,45 +32,61 @@ update_cputemp () {
 
 update_bat () {
 	# you might need to change the path depending on your device (BAT0, BAT1 etc.)
-	read -r bat_status </sys/class/power_supply/BAT0/status
-	read -r bat_capacity </sys/class/power_supply/BAT0/capacity
-	if [ "$bat_status" = "Charging" ]; then
-		bat_status=""
-	elif [ "$bat_status" = "Full" ]; then
-		bat_status="🔋" && notify-send '🔋⚡ Battery charged!!!' 'Unplug the laptop!!!'		
-	elif [ "$bat_capacity" -gt 80 ]; then
-		bat_status=""
-	elif [ "$bat_capacity" -gt 60 ]; then
-		bat_status=""
-	elif [ "$bat_capacity" -gt 40 ]; then
-		bat_status=""
-	elif [ "$bat_capacity" -gt 30 ]; then
-		bat_status=""
-	elif [ "$bat_capacity" -gt 20 ]; then
-		bat_status=""				
-	elif [ "$bat_capacity" -gt 0 ]; then
-		bat_status="🪫" && notify-send -u critical '🪫❗❗❗ Battery low!!!' 'Plug in the adapter!!!'
-	else 
-		bat_status=""
-	fi
-	bat="$bat_status$bat_capacity%"
+	read -r bat_status < /sys/class/power_supply/BAT0/status
+	read -r bat_capacity < /sys/class/power_supply/BAT0/capacity
+case $bat_status in
+    Charging)
+        bat_icon=""
+        ;;
+    Full)
+        bat_icon="🔋"
+        notify-send '🔋⚡ Battery charged!!!' 'Unplug the laptop!!!'
+        ;;
+    *)
+        case $bat_capacity in
+            ''|*[!0-9]*)
+                bat_icon=""
+                ;;
+            *)
+                if [ "$bat_capacity" -gt 80 ]; then
+                    bat_icon=""
+                elif [ "$bat_capacity" -gt 60 ]; then
+                    bat_icon=""
+                elif [ "$bat_capacity" -gt 40 ]; then
+                    bat_icon=""
+                elif [ "$bat_capacity" -gt 20 ]; then
+                    bat_icon=""
+                elif [ "$bat_capacity" -gt 0 ]; then
+                    bat_icon="🪫"
+                    notify-send -u critical '🪫❗❗❗ Battery low!!!' 'Plug in the adapter!!!'
+                else
+                    bat_icon=""
+                fi
+                ;;
+        esac
+        ;;
+esac
+	bat="${bat_icon}${bat_capacity}%"
 }
 
 update_wifi () {
 	# type ip link in terminal to see your wifi card
-	read -r wifi_status </sys/class/net/wlp1s0/operstate
-	if [ "$wifi_status" = "down" ]; then
-		wifi_status=""
-	elif [ "$wifi_status" = "up" ]; then
-		wifi_status="$(awk 'NR>2 { printf "%d%%", $3*100/70 }' /proc/net/wireless)"
-	else
-		wifi_status=""
-	fi
-	wifi="$wifi_status"
+	read -r wifi_status < /sys/class/net/wlp1s0/operstate
+case $wifi_status in
+    down) wifi_status='' ;;
+    up)
+        wifi_status=$(awk 'NR == 3 {
+            printf "%d%%", $3 * 100 / 70
+            exit
+        }' /proc/net/wireless)
+        ;;
+    *) wifi_status='' ;;
+esac
+	wifi=$wifi_status
 }
 
 update_time () { 
-	time="$(date "+%a %d.%m.%Y %R")"
+	time=$(date "+%a %d.%m.%Y %R")
 }
 
 # modules that don't update on their own, need to be run at the start for getting their initial value
@@ -80,7 +96,7 @@ update_keyboard () {
 update_keyboard
 
 update_vol () {
-	vol="$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | grep -q '\[MUTED\]' && echo muted || echo $(wpctl get-volume @DEFAULT_AUDIO_SINK@ | sed 's/.* \([0-9]*\)\.\([0-9][0-9]\).*/\1\2%/;s/^0*//'))"
+	vol="$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | grep -q '\[MUTED\]' && printf muted || printf $(wpctl get-volume @DEFAULT_AUDIO_SINK@ | sed 's/.* \([0-9]*\)\.\([0-9][0-9]\).*/\1\2%/;s/^0*//'))"
 }
 update_vol
 
@@ -109,8 +125,8 @@ do
 		[ $((sec % 8)) -eq 0 ] && update_cpu
 		[ $((sec % 9)) -eq 0 ] && update_cputemp
 		[ $((sec % 10 )) -eq 0 ] && update_bat
-		[ $((sec % 12 )) -eq 0 ] && update_wifi
-		[ $((sec % 60 )) -eq 0 ] && update_time
+		[ $((sec % 11 )) -eq 0 ] && update_wifi
+		[ $((sec % 30 )) -eq 0 ] && update_time
 
 		# how often the display updates ( 5 seconds )
 		[ $((sec % 5 )) -eq 0 ] && display
