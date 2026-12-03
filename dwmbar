@@ -96,7 +96,17 @@ update_keyboard () {
 update_keyboard
 
 update_vol () {
-	vol="$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | grep -q '\[MUTED\]' && printf muted || printf $(wpctl get-volume @DEFAULT_AUDIO_SINK@ | sed 's/.* \([0-9]*\)\.\([0-9][0-9]\).*/\1\2%/;s/^0*//'))"
+out=$(wpctl get-volume @DEFAULT_AUDIO_SINK@) || exit
+case $out in
+  *'[MUTED]'*) vol=:muted ;;
+  *)
+    set -- $out
+    pct=${2%%.*}${2#*.}
+    while [ "${pct#0}" != "$pct" ]; do pct=${pct#0}; done
+    [ -n "$pct" ] || pct=0
+    vol="${pct}%"
+    ;;
+esac
 }
 update_vol
 
