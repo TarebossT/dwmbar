@@ -86,7 +86,7 @@ esac
 }
 
 update_time () { 
-	time=$(date "+%a %d.%m.%Y %R")
+	time=$(date "+%a %d.%m.%Y %H:%M")
 }
 
 # modules that don't update on their own, need to be run at the start for getting their initial value
