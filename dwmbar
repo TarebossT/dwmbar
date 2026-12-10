@@ -91,26 +91,29 @@ update_vol () {
 }
 
 update_wifi() {
-   # type ip link in terminal to see your wifi card
+    # type ip link in terminal to see your Wi-Fi card
+    wifi=
     state=
     read -r state < /sys/class/net/wlp1s0/operstate || :
-    
     case $state in
-        down) wifi= ;;
+        down)
+            wifi=
+            ;;
         up)
             q=
             while read -r iface _ quality _; do
                 case $iface in
-                    wlp1s0:) q=${quality%%.*}; break ;;
+                    wlp1s0:)
+                        q=${quality%%.*}
+                        break
+                        ;;
                 esac
             done < /proc/net/wireless
-
             case $q in
-                ''|*[!0-9]*) wifi= ;;
+                ''|*[!0-9]*) ;;
                 *) wifi=$((q * 100 / 70))% ;;
             esac
             ;;
-        *) wifi= ;;
     esac
 }
 
