@@ -1,142 +1,141 @@
-#!/bin/sh
+#!/usr/bin/env sh
 
-# INIT
-printf "$$" > ~/.cache/pidofbar
-sec=0
-
-# MODULES
-update_memory () { 
-	total=0; available=0
-	while read -r key value unit; do
-    		case $key in MemTotal:) total=$value ;; MemAvailable:) available=$value ;; esac
-    		[ "$total" -gt 0 ] && [ "$available" -gt 0 ] && break
-	done < /proc/meminfo
-	tenths=$(((total - available) * 10 / 1048576))
-	memory="$((tenths / 10)).$((tenths % 10))GiB"
+# modules
+update_weather () { 
+	weather="$(curl wttr.in/?format="%h+%w+%c%t")" 
 }
 
-update_cpu () { 
+update_memusg () {
+    total=
+    available=
+    while read -r key value rest; do
+        case $key in
+            MemTotal:)     total=$value ;;
+            MemAvailable:) available=$value ;;
+        esac
+        [ -n "$total" ] && [ -n "$available" ] && break
+    done < /proc/meminfo
+    memusg="$(( (total - available) * 100 / total ))"%
+}
+
+update_cpuusg () { 
 	read -r cpu a b c previdle rest < /proc/stat
 	prevtotal=$((a+b+c+previdle))
 	sleep 0.5
 	read -r cpu a b c idle rest < /proc/stat
 	total=$((a+b+c+idle))
 	cpu=$((100*( (total-prevtotal) - (idle-previdle) ) / (total-prevtotal) ))
-	cpu="${cpu}%"
-}
-
-update_cputemp () { 
-	read -r temp </sys/class/thermal/thermal_zone0/temp
-	cputemp="${temp%???}°C"
+	cpuusg="$cpu%"
 }
 
 update_bat () {
-	# you might need to change the path depending on your device (BAT0, BAT1 etc.)
-	read -r bat_status < /sys/class/power_supply/BAT0/status
-	read -r bat_capacity < /sys/class/power_supply/BAT0/capacity
-case $bat_status in
-    Charging)
-        bat_icon=""
-        ;;
-    Full)
-        bat_icon="🔋"
-        notify-send '🔋⚡ Battery charged!!!' 'Unplug the laptop!!!'
-        ;;
-    *)
-        case $bat_capacity in
-            ''|*[!0-9]*)
-                bat_icon=""
-                ;;
-            *)
-                if [ "$bat_capacity" -gt 80 ]; then
-                    bat_icon=""
-                elif [ "$bat_capacity" -gt 60 ]; then
-                    bat_icon=""
-                elif [ "$bat_capacity" -gt 40 ]; then
-                    bat_icon=""
-                elif [ "$bat_capacity" -gt 20 ]; then
-                    bat_icon=""
-                elif [ "$bat_capacity" -gt 0 ]; then
-                    bat_icon="🪫"
-                    notify-send -u critical '🪫❗❗❗ Battery low!!!' 'Plug in the adapter!!!'
-                else
+    # change BAT1 if your device uses a different battery path
+    read -r bat_status < /sys/class/power_supply/BAT0/status
+    read -r bat_capacity < /sys/class/power_supply/BAT0/capacity
+    case $bat_status in
+        Charging)
+            bat_icon=""
+            ;;
+        Full)
+            bat_icon="🔋"
+            notify-send '🔋⚡ Battery charged!!!' 'Unplug the laptop!!!'
+            ;;
+        *)
+            case $bat_capacity in
+                ''|*[!0-9]*)
                     bat_icon=""
-                fi
-                ;;
-        esac
-        ;;
-esac
-	bat="${bat_icon}${bat_capacity}%"
+                    ;;
+                *)
+                    if [ "$bat_capacity" -gt 80 ]; then
+                        bat_icon=""
+                    elif [ "$bat_capacity" -gt 60 ]; then
+                        bat_icon=""
+                    elif [ "$bat_capacity" -gt 40 ]; then
+                        bat_icon=""
+                    elif [ "$bat_capacity" -gt 20 ]; then
+                        bat_icon=""
+                    elif [ "$bat_capacity" -gt 0 ]; then
+                        bat_icon="🪫"
+                        notify-send -u critical '🪫❗❗❗ Battery low!!!' 'Plug in the adapter!!!'
+                    else
+                        bat_icon=""
+                    fi
+                    ;;
+            esac
+            ;;
+    esac
+    bat="${bat_icon}${bat_capacity}%"
 }
-
-update_wifi () {
-	# type ip link in terminal to see your wifi card
-	read -r wifi_status < /sys/class/net/wlp1s0/operstate
-case $wifi_status in
-    down) wifi_status='' ;;
-    up)
-        wifi_status=$(awk 'NR == 3 {
-            printf "%d%%", $3 * 100 / 70
-            exit
-        }' /proc/net/wireless)
-        ;;
-    *) wifi_status='' ;;
-esac
-	wifi=$wifi_status
-}
-
-update_time () { 
-	time=$(date "+%a %d.%m.%Y %H:%M")
-}
-
-# modules that don't update on their own, need to be run at the start for getting their initial value
-update_keyboard () { 
-	layout="$(setxkbmap -query | sed -n 's/^layout:[[:space:]]*//p')"
-}
-update_keyboard
-
-update_vol () {
-out=$(wpctl get-volume @DEFAULT_AUDIO_SINK@) || exit
-case $out in
-  *'[MUTED]'*) vol=:muted ;;
-  *)
-    set -- $out
-    pct=${2%%.*}${2#*.}
-    while [ "${pct#0}" != "$pct" ]; do pct=${pct#0}; done
-    [ -n "$pct" ] || pct=0
-    vol="${pct}%"
-    ;;
-esac
-}
-update_vol
 
 update_backlight () { 
+	# you might need to change the path depending on your device
 	read -r actual_brightness </sys/class/backlight/intel_backlight/actual_brightness
 	read -r max_brightness </sys/class/backlight/intel_backlight/max_brightness
 	backlight="$((actual_brightness*100/max_brightness))%"
 }
-update_backlight
 
-display () { 
-	xsetroot -name "$memory  $cpu $cputemp  $bat  $backlight  $vol  $wifi  $layout  $time"
+update_vol () {
+    out=$(wpctl get-volume @DEFAULT_AUDIO_SINK@) || return
+    case $out in
+        *'[MUTED]'*) vol=:muted ;;
+        *)
+            set -- $out
+            pct=${2%%.*}${2#*.}
+            while [ "${pct#0}" != "$pct" ]; do
+                pct=${pct#0}
+            done
+            [ -n "$pct" ] || pct=0
+            vol="${pct}%"
+            ;;
+    esac
 }
 
-# signals for each module to update while updating display. RTMIN is 34
-trap "update_vol;display" "RTMIN"
-trap "update_backlight;display" "RTMIN+1"
-trap "update_keyboard;display" "RTMIN+2"
+update_wifi() {
+   # type ip link in terminal to see your wifi card
+    state=
+    read -r state < /sys/class/net/wlp1s0/operstate || :
+    
+    case $state in
+        down) wifi= ;;
+        up)
+            q=
+            while read -r iface _ quality _; do
+                case $iface in
+                    wlp1s0:) q=${quality%%.*}; break ;;
+                esac
+            done < /proc/net/wireless
+
+            case $q in
+                ''|*[!0-9]*) wifi= ;;
+                *) wifi=$((q * 100 / 70))% ;;
+            esac
+            ;;
+        *) wifi= ;;
+    esac
+}
+
+update_time () { 
+	time="$(date "+%a %d.%m.%Y %H:%M")" 
+}
+
+display () { 
+	#printf "%s\n" "$weather  $memusg  $cpuusg  $bat  $backlight  $vol  $wifi  $time"
+	xsetroot -name "$weather  $memusg  $cpuusg  $bat  $backlight  $vol  $wifi  $time"
+}
 
 while true
 do
-	sleep 1 &
-  wait && {
-		# how many seconds each module updates
-		[ $((sec % 7)) -eq 0 ] && update_memory
-		[ $((sec % 8)) -eq 0 ] && update_cpu
-		[ $((sec % 9)) -eq 0 ] && update_cputemp
-		[ $((sec % 10 )) -eq 0 ] && update_bat
-		[ $((sec % 11 )) -eq 0 ] && update_wifi
-		[ $((sec % 30 )) -eq 0 ] && update_time
+	sleep 1 & wait && { 
+		# to update item ever n seconds with a offset of m
+		## [ $((sec % n)) -eq m ] && udpate_item
+		[ $((sec % 3600)) -eq 2 ] && update_weather	# update weather every 3600 seconds
+		[ $((sec % 6)) -eq 0 ] && update_memusg 	# update memory usage every 6 seconds
+		[ $((sec % 6)) -eq 0 ] && update_cpuusg 	# update cpu usage every 6 seconds
+		[ $((sec % 10)) -eq 0 ] && update_bat		# update battery every 10 seconds
+		[ $((sec % 7)) -eq 0 ] && update_backlight	# update battery every 7 seconds
+		[ $((sec % 8)) -eq 0 ] && update_vol		# update volume every 8 seconds
+		[ $((sec % 9)) -eq 0 ] && update_wifi		# update volume every 9 seconds
+		[ $((sec % 30 )) -eq 0 ] && update_time 	# update time every 30 seconds
 
 		# how often the display updates ( 5 seconds )
 		[ $((sec % 5 )) -eq 0 ] && display
