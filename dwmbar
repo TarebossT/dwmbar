@@ -18,14 +18,14 @@ update_memusg () {
     memusg="$(( (total - available) * 100 / total ))"%
 }
 
-update_cpuusg () { 
-	read -r cpu a b c previdle rest < /proc/stat
-	prevtotal=$((a+b+c+previdle))
-	sleep 0.5
-	read -r cpu a b c idle rest < /proc/stat
-	total=$((a+b+c+idle))
-	cpu=$((100*( (total-prevtotal) - (idle-previdle) ) / (total-prevtotal) ))
-	cpuusg="$cpu%"
+update_cpuusg () {
+    read -r cpu a b c previdle rest < /proc/stat
+    prevtotal=$((a + b + c + previdle))
+    sleep 0.5
+    read -r cpu a b c idle rest < /proc/stat
+    total=$((a + b + c + idle))
+    cpu=$((100 * ((total - prevtotal) - (idle - previdle)) / (total - prevtotal)))
+    cpuusg="$cpu%"
 }
 
 update_bat () {
@@ -67,11 +67,11 @@ update_bat () {
     bat="${bat_icon}${bat_capacity}%"
 }
 
-update_backlight () { 
-	# you might need to change the path depending on your device
-	read -r actual_brightness </sys/class/backlight/intel_backlight/actual_brightness
-	read -r max_brightness </sys/class/backlight/intel_backlight/max_brightness
-	backlight="$((actual_brightness*100/max_brightness))%"
+update_backlight () {
+    # you might need to change the path depending on your device
+    read -r actual_brightness < /sys/class/backlight/intel_backlight/actual_brightness
+    read -r max_brightness < /sys/class/backlight/intel_backlight/max_brightness
+    backlight="$((actual_brightness * 100 / max_brightness))%"
 }
 
 update_vol () {
@@ -118,12 +118,12 @@ update_wifi() {
 }
 
 update_time () { 
-	time="$(date "+%a %d.%m.%Y %H:%M")" 
+    time="$(date "+%a %d.%m.%Y %H:%M")" 
 }
 
 display () { 
-	#printf "%s\n" "$weather  $memusg  $cpuusg  $bat  $backlight  $vol  $wifi  $time"
-	xsetroot -name "$weather  $memusg  $cpuusg  $bat  $backlight  $vol  $wifi  $time"
+    #printf "%s\n" "$weather  $memusg  $cpuusg  $bat  $backlight  $vol  $wifi  $time"
+    xsetroot -name "$weather  $memusg  $cpuusg  $bat  $backlight  $vol  $wifi  $time"
 }
 
 while true
@@ -131,7 +131,7 @@ do
 	sleep 1 & wait && { 
 		# to update item ever n seconds with a offset of m
 		## [ $((sec % n)) -eq m ] && udpate_item
-		[ $((sec % 3600)) -eq 2 ] && update_weather	# update weather every 3600 seconds
+		[ $((sec % 900)) -eq 2 ] && update_weather	# update weather every 900 seconds
 		[ $((sec % 6)) -eq 0 ] && update_memusg 	# update memory usage every 6 seconds
 		[ $((sec % 6)) -eq 0 ] && update_cpuusg 	# update cpu usage every 6 seconds
 		[ $((sec % 10)) -eq 0 ] && update_bat		# update battery every 10 seconds
