@@ -104,30 +104,35 @@ update_bat () {
 }
 
 update_backlight () {
-    # you might need to change the path depending on your device
+    # You might need to change the path depending on your device
     read -r actual_brightness < /sys/class/backlight/intel_backlight/actual_brightness
     read -r max_brightness < /sys/class/backlight/intel_backlight/max_brightness
     backlight="$((actual_brightness * 100 / max_brightness))%"
 }
 
 update_vol () {
-    out=$(wpctl get-volume @DEFAULT_AUDIO_SINK@) || return
-    case $out in
-        *'[MUTED]'*) vol=:muted ;;
-        *)
-            set -- $out
-            pct=${2%%.*}${2#*.}
-            while [ "${pct#0}" != "$pct" ]; do
-                pct=${pct#0}
-            done
-            [ -n "$pct" ] || pct=0
-            vol="${pct}%"
+    vol="$(wpctl get-volume @DEFAULT_AUDIO_SINK@)"
+    # Check mute status
+    case $vol in
+        *'[MUTED]'*)
+            vol="🔇"
+            return
             ;;
     esac
+    # Convert volume to integer without external programs
+    vol="$(IFS=.; set -- ${vol#Volume: }; printf "%.0f" "$1$2")"
+    # Select icon based on volume level
+    case 1 in
+        $((vol >= 70))) icon="" ;;
+        $((vol >= 30))) icon="" ;;
+        $((vol >= 1)))  icon="" ;;
+        *) icon="🔇" ;;
+    esac
+    vol="$icon$vol%"
 }
 
 update_wifi() {
-    # type ip link in terminal to see your Wi-Fi card
+    # Type ip link in terminal to see your Wi-Fi card
     wifi=
     state=
     read -r state < /sys/class/net/wlp1s0/operstate || :
@@ -165,7 +170,7 @@ display () {
 while true
 do
 	sleep 1 & wait && { 
-		# to update item ever n seconds with a offset of m
+		# To update item ever n seconds with a offset of m
 		## [ $((sec % n)) -eq m ] && udpate_item
 		[ $((sec % 900)) -eq 2 ] && update_weather	# update weather every 900 seconds
 		[ $((sec % 6)) -eq 0 ] && update_memusg 	# update memory usage every 6 seconds
@@ -176,7 +181,7 @@ do
 		[ $((sec % 9)) -eq 0 ] && update_wifi		# update volume every 9 seconds
 		[ $((sec % 60 )) -eq 0 ] && update_time 	# update time every 60 seconds
 
-		# how often the display updates ( 5 seconds )
+		# How often the display updates ( 5 seconds )
 		[ $((sec % 5 )) -eq 0 ] && display
 		sec=$((sec + 1))
 	}
