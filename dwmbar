@@ -28,42 +28,78 @@ update_cpuusg () {
     cpuusg="$cpu%"
 }
 
+    # Notification timers. Initializing variables outside ensures notifications repeat every 30 seconds
+    last_low_notification=0
+    last_full_notification=0
 update_bat () {
-    # change BAT1 if your device uses a different battery path
-    read -r bat_status < /sys/class/power_supply/BAT0/status
-    read -r bat_capacity < /sys/class/power_supply/BAT0/capacity
+    # Battery path
+    bat_path="/sys/class/power_supply/BAT0"
+    read -r bat_status < "$bat_path/status"
+    read -r bat_capacity < "$bat_path/capacity"
+    # Current timestamp
+    current_time=$(date +%s)
+    # Battery icons
+    case $bat_capacity in
+        ''|*[!0-9]*)
+            bat_icon=""
+            ;;
+        *)
+            if [ "$bat_capacity" -ge 80 ]; then
+                bat_icon=""
+            elif [ "$bat_capacity" -ge 60 ]; then
+                bat_icon=""
+            elif [ "$bat_capacity" -ge 40 ]; then
+                bat_icon=""
+            elif [ "$bat_capacity" -ge 20 ]; then
+                bat_icon=""
+            else
+                bat_icon="🪫"
+            fi
+            ;;
+    esac
+    # Override icon based on charging status
     case $bat_status in
         Charging)
             bat_icon=""
             ;;
         Full)
             bat_icon="🔋"
-            notify-send '🔋⚡ Battery charged!!!' 'Unplug the laptop!!!'
-            ;;
-        *)
-            case $bat_capacity in
-                ''|*[!0-9]*)
-                    bat_icon=""
-                    ;;
-                *)
-                    if [ "$bat_capacity" -gt 80 ]; then
-                        bat_icon=""
-                    elif [ "$bat_capacity" -gt 60 ]; then
-                        bat_icon=""
-                    elif [ "$bat_capacity" -gt 40 ]; then
-                        bat_icon=""
-                    elif [ "$bat_capacity" -gt 20 ]; then
-                        bat_icon=""
-                    elif [ "$bat_capacity" -gt 0 ]; then
-                        bat_icon="🪫"
-                        notify-send -u critical '🪫❗❗❗ Battery low!!!' 'Plug in the adapter!!!'
-                    else
-                        bat_icon=""
-                    fi
-                    ;;
-            esac
             ;;
     esac
+    # Low battery notification (below 20%, discharging only)
+    if [ "$bat_status" = "Discharging" ]; then
+        case $bat_capacity in
+            ''|*[!0-9]*)
+                last_low_notification=0
+                ;;
+            *)
+                if [ "$bat_capacity" -lt 20 ]; then
+                    if [ "$((current_time - last_low_notification))" -ge 30 ]; then
+                        notify-send -u critical \
+                            '🪫❗❗❗ Battery low!!!' \
+                            'Plug in the adapter!!!'
+                        last_low_notification=$current_time
+                    fi
+                else
+                    last_low_notification=0
+                fi
+                ;;
+        esac
+    else
+        last_low_notification=0
+    fi
+    # Fully charged notification (Full status only)
+    if [ "$bat_status" = "Full" ]; then
+        if [ "$((current_time - last_full_notification))" -ge 30 ]; then
+            notify-send \
+                '🔋⚡ Battery charged!!!' \
+                'Unplug the laptop!!!'
+            last_full_notification=$current_time
+        fi
+    else
+        last_full_notification=0
+    fi
+    # Battery status output
     bat="${bat_icon}${bat_capacity}%"
 }
 
@@ -138,7 +174,7 @@ do
 		[ $((sec % 7)) -eq 0 ] && update_backlight	# update battery every 7 seconds
 		[ $((sec % 8)) -eq 0 ] && update_vol		# update volume every 8 seconds
 		[ $((sec % 9)) -eq 0 ] && update_wifi		# update volume every 9 seconds
-		[ $((sec % 30 )) -eq 0 ] && update_time 	# update time every 30 seconds
+		[ $((sec % 60 )) -eq 0 ] && update_time 	# update time every 60 seconds
 
 		# how often the display updates ( 5 seconds )
 		[ $((sec % 5 )) -eq 0 ] && display
