@@ -8,7 +8,7 @@ update_weather () {
 update_memusg() {
     total=0
     available=0
-    while read -r key value rest; do
+    while read -r key value _; do
         case $key in
             MemTotal:)     total=$value ;;
             MemAvailable:) available=$value ;;
@@ -20,17 +20,14 @@ update_memusg() {
 }
 
 update_cpuusg() {
-    read -r cpu user nice system idle iowait irq softirq steal rest \
-        < /proc/stat || return
-    total=$((user + nice + system + idle + iowait +
-             irq + softirq + steal))
+    read -r cpu user nice system idle iowait irq softirq steal _ < /proc/stat || return
+    total=$((user + nice + system + idle + iowait + irq + softirq + steal))
     idle=$((idle + iowait))
-    if [ -n "${prev_total:-}" ]; then
+    if [ "${prev_total+x}" ]; then
         delta_total=$((total - prev_total))
         delta_idle=$((idle - prev_idle))
-        if [ "$delta_total" -gt 0 ]; then
-            cpuusg="$((100 * (delta_total - delta_idle) / delta_total))%"
-        fi
+        [ "$delta_total" -gt 0 ] && \
+            cpuusg="$(( (delta_total - delta_idle) * 100 / delta_total ))%"
     fi
     prev_total=$total
     prev_idle=$idle
@@ -111,17 +108,14 @@ update_bat() {
 }
 
 update_backlight() {
-    backlight_path=
     for path in /sys/class/backlight/*; do
         [ -d "$path" ] || continue
-        backlight_path=$path
-        break
+        read -r actual_brightness < "$path/actual_brightness" || return
+        read -r max_brightness < "$path/max_brightness" || return
+        [ "$max_brightness" -gt 0 ] 2>/dev/null || return
+        backlight="$((actual_brightness * 100 / max_brightness))%"
+        return
     done
-    [ -n "$backlight_path" ] || return
-    read -r actual_brightness < "$backlight_path/actual_brightness" || return
-    read -r max_brightness < "$backlight_path/max_brightness" || return
-    [ "$max_brightness" -gt 0 ] 2>/dev/null || return
-    backlight="$((actual_brightness * 100 / max_brightness))%"
 }
 
 update_vol() {
@@ -130,12 +124,11 @@ update_vol() {
     case $* in
         *'[MUTED]'*) vol="🔇"; return ;;
     esac
-    volume=$2
-    case $volume in
+    case $2 in
         ''|*[!0-9.]*) vol="🔇"; return ;;
     esac
-    integer=${volume%%.*}
-    decimal=${volume#*.}
+    integer=${2%%.*}
+    decimal=${2#*.}
     decimal=${decimal}00
     decimal=${decimal%"${decimal#??}"}
     vol=$((integer * 100 + decimal))
@@ -153,27 +146,16 @@ update_vol() {
 
 update_wifi() {
     wifi=""
-    while read -r iface status quality rest; do
+    while read -r iface status quality _; do
         case $iface in
-            *:) ;;
+            *:) iface=${iface%:} ;;
             *) continue ;;
         esac
-        iface=${iface%:}
-        if [ -r "/sys/class/net/$iface/operstate" ]; then
-            read -r state < "/sys/class/net/$iface/operstate" || continue
-        else
-            continue
-        fi
+        read -r state < "/sys/class/net/$iface/operstate" 2>/dev/null || continue
         case $state in
-            down)
-                wifi=""
-                return
-                ;;
-            up|unknown)
-                ;;
-            *)
-                continue
-                ;;
+            down) wifi=""; return ;;
+            up|unknown) ;;
+            *) continue ;;
         esac
         quality=${quality%%.*}
         case $quality in
